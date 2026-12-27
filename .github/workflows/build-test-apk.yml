@@ -75,7 +75,11 @@ jobs:
           if git status --porcelain | grep -q '^ D'; then echo "files missing after code generation"; exit 1; fi
 
       - name: Build APK
-        run: flutter build apk --release --split-per-abi
+        run: |
+          # packaging three split APKs runs out of the default Gradle heap
+          sed -i '/^org.gradle.jvmargs=/d' android/gradle.properties
+          echo 'org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError' >> android/gradle.properties
+          flutter build apk --release --split-per-abi
 
       - name: Publish pre-release
         env:
