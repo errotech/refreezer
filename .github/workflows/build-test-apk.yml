@@ -1,0 +1,80 @@
+# Builds a side-by-side test APK ("ReFreezer Test", package r.r.refreezer.test)
+# and publishes it as a pre-release in this repository.
+# Only meant for the build/test-apk branch of a fork, not for upstream.
+name: Build test APK
+
+on:
+  push:
+    branches: [build/test-apk]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.32.2"
+          cache: true
+
+      # Optional repository secrets; without them e-mail/password login and
+      # Last.fm scrobbling do not work, ARL and browser login do.
+      - name: Create lib/.env
+        env:
+          DEEZER_CLIENT_ID: ${{ secrets.DEEZER_CLIENT_ID }}
+          DEEZER_CLIENT_SECRET: ${{ secrets.DEEZER_CLIENT_SECRET }}
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_API_SECRET: ${{ secrets.LASTFM_API_SECRET }}
+        run: |
+          cat > lib/.env <<ENV
+          deezerClientId = '${DEEZER_CLIENT_ID:-not-set}';
+          deezerClientSecret = '${DEEZER_CLIENT_SECRET:-not-set}';
+          lastFmApiKey = '${LASTFM_API_KEY:-not-set}'
+          lastFmApiSecret = '${LASTFM_API_SECRET:-not-set}'
+          ENV
+
+      - name: Make it a separate test app
+        run: |
+          sed -i 's/android:label="ReFreezer"/android:label="ReFreezer Test"/' android/app/src/main/AndroidManifest.xml
+          # release build signed with the runner's debug key, own package id
+          sed -i "s/            signingConfig signingConfigs.release/            signingConfig signingConfigs.debug\n            applicationIdSuffix '.test'\n            versionNameSuffix '-test'/" android/app/build.gradle
+          grep -n 'android:label' android/app/src/main/AndroidManifest.xml
+          sed -n '/buildTypes {/,/^    }/p' android/app/build.gradle
+
+      - name: Generate code
+        run: |
+          (cd scrobblenaut && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+
+      - name: Build APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short=${GITHUB_SHA::7}
+          mkdir -p dist
+          for f in build/app/outputs/flutter-apk/app-*-release.apk; do
+            abi=$(basename "$f" | sed -e 's/^app-//' -e 's/-release.apk$//')
+            cp "$f" "dist/ReFreezer-Test-${short}-${abi}.apk"
+          done
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          gh release create "test-apk-${short}" dist/* --prerelease --target "$GITHUB_SHA" \
+            --title "ReFreezer Test ${short}" \
+            --notes "Test build of $(git log -1 --format=%s HEAD~1). Installs next to the regular app as \"ReFreezer Test\" (r.r.refreezer.test)."
