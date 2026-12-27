@@ -55,11 +55,18 @@ jobs:
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
           sed -n '/buildTypes {/,/^    }/p' android/app/build.gradle
 
+      # scrobblenaut ships no generated files. Current json_serializable emits
+      # Dart 3.8 syntax, so raise its language version (Flutter 3.32.2 = Dart 3.8).
+      # The main project ships its generated files; only env.g.dart is built.
       - name: Generate code
         run: |
+          sed -i 's/^  sdk: ">=3.0.0 <4.0.0"/  sdk: ">=3.8.0 <4.0.0"/' scrobblenaut/pubspec.yaml
+          grep -n -A1 '^environment' scrobblenaut/pubspec.yaml
           (cd scrobblenaut && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
           flutter pub get
-          dart run build_runner build --delete-conflicting-outputs
+          dart run build_runner build --delete-conflicting-outputs --build-filter="lib/utils/env.g.dart"
+          ls -la lib/utils/env.g.dart
+          git status --short
 
       - name: Build APK
         run: flutter build apk --release --split-per-abi
