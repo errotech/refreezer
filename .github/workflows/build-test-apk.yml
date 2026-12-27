@@ -1,5 +1,6 @@
-# Builds a side-by-side test APK ("ReFreezer Test", package r.r.refreezer.test)
-# and publishes it as a pre-release in this repository.
+# Builds the APK under its regular name and package id (ReFreezer, r.r.refreezer)
+# and stores it as a draft release in this repository. The runner only has a
+# throwaway debug key, so the APK must be re-signed with the permanent key.
 # Only meant for the build/test-apk branch of a fork, not for upstream.
 name: Build test APK
 
@@ -47,13 +48,12 @@ jobs:
           lastFmApiSecret = '${LASTFM_API_SECRET:-not-set}'
           ENV
 
-      - name: Make it a separate test app
+      - name: Adjust build settings
         run: |
-          sed -i 's/android:label="ReFreezer"/android:label="ReFreezer Test"/' android/app/src/main/AndroidManifest.xml
-          # release build signed with the runner's debug key, own package id
+          # signed with the runner's debug key, re-signed afterwards
           # no pubspec.lock upstream: current audio_session needs minSdk 24 (Android 7)
           sed -i 's/        minSdk 21/        minSdk 24/' android/app/build.gradle
-          sed -i "s/            signingConfig signingConfigs.release/            signingConfig signingConfigs.debug\n            applicationIdSuffix '.test'\n            versionNameSuffix '-test'/" android/app/build.gradle
+          sed -i "s/            signingConfig signingConfigs.release/            signingConfig signingConfigs.debug/" android/app/build.gradle
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
           grep -n 'minSdk' android/app/build.gradle
           sed -n '/buildTypes {/,/^    }/p' android/app/build.gradle
@@ -82,7 +82,7 @@ jobs:
           cat android/gradle.properties
           flutter build apk --release --split-per-abi
 
-      - name: Publish pre-release
+      - name: Store as draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -90,9 +90,9 @@ jobs:
           mkdir -p dist
           for f in build/app/outputs/flutter-apk/app-*-release.apk; do
             abi=$(basename "$f" | sed -e 's/^app-//' -e 's/-release.apk$//')
-            cp "$f" "dist/ReFreezer-Test-${short}-${abi}.apk"
+            cp "$f" "dist/ReFreezer-${short}-${abi}-tempkey.apk"
           done
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
-          gh release create "test-apk-${short}" dist/* --prerelease --target "$GITHUB_SHA" \
-            --title "ReFreezer Test ${short}" \
-            --notes "Test build of: $(git log -1 --format=%s --grep='^Fix composer'). Installs next to the regular app as \"ReFreezer Test\" (r.r.refreezer.test)."
+          gh release create "build-${short}" dist/* --draft --target "$GITHUB_SHA" \
+            --title "ReFreezer ${short} (temporary signature)" \
+            --notes "Test build of: $(git log -1 --format=%s --grep='^Fix composer'). Package r.r.refreezer; re-sign before installing."
