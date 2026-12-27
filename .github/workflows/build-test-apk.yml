@@ -51,8 +51,11 @@ jobs:
         run: |
           sed -i 's/android:label="ReFreezer"/android:label="ReFreezer Test"/' android/app/src/main/AndroidManifest.xml
           # release build signed with the runner's debug key, own package id
+          # no pubspec.lock upstream: current audio_session needs minSdk 24 (Android 7)
+          sed -i 's/        minSdk 21/        minSdk 24/' android/app/build.gradle
           sed -i "s/            signingConfig signingConfigs.release/            signingConfig signingConfigs.debug\n            applicationIdSuffix '.test'\n            versionNameSuffix '-test'/" android/app/build.gradle
           grep -n 'android:label' android/app/src/main/AndroidManifest.xml
+          grep -n 'minSdk' android/app/build.gradle
           sed -n '/buildTypes {/,/^    }/p' android/app/build.gradle
 
       # scrobblenaut ships no generated files. Current json_serializable emits
