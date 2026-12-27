@@ -64,9 +64,12 @@ jobs:
           grep -n -A1 '^environment' scrobblenaut/pubspec.yaml
           (cd scrobblenaut && flutter pub get && dart run build_runner build --delete-conflicting-outputs)
           flutter pub get
-          dart run build_runner build --delete-conflicting-outputs --build-filter="lib/utils/env.g.dart"
+          dart run build_runner build --build-filter="lib/utils/env.g.dart"
+          # build_runner deletes existing outputs; restore the shipped ones
+          git checkout -- lib/api/cache.g.dart lib/api/definitions.g.dart lib/settings.g.dart
           ls -la lib/utils/env.g.dart
           git status --short
+          if git status --porcelain | grep -q '^ D'; then echo "files missing after code generation"; exit 1; fi
 
       - name: Build APK
         run: flutter build apk --release --split-per-abi
@@ -84,4 +87,4 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           gh release create "test-apk-${short}" dist/* --prerelease --target "$GITHUB_SHA" \
             --title "ReFreezer Test ${short}" \
-            --notes "Test build of $(git log -1 --format=%s HEAD~1). Installs next to the regular app as \"ReFreezer Test\" (r.r.refreezer.test)."
+            --notes "Test build of: $(git log -1 --format=%s --grep='^Fix composer'). Installs next to the regular app as \"ReFreezer Test\" (r.r.refreezer.test)."
